@@ -1047,19 +1047,23 @@
     }
 
     /* Mobile-First Responsive Tuning */
+    #mgFabBtn {
+      width: max-content;
+      max-width: calc(100vw - 24px);
+    }
     @media (max-width: 640px) {
       #mgFabBtn {
-        bottom: 14px !important;
-        right: 14px !important;
+        right: 14px;
+        bottom: 14px;
         transform: scale(0.92);
         transform-origin: bottom right;
       }
-      #mgPanel {
-        width: calc(100vw - 16px) !important;
-        max-width: calc(100vw - 16px) !important;
-        right: 8px !important;
-        bottom: 8px !important;
-        max-height: 82vh !important;
+      #mgPanel:not(.mg-fullscreen):not(.mg-custom-pos) {
+        width: calc(100vw - 16px);
+        max-width: calc(100vw - 16px);
+        right: 8px;
+        bottom: 8px;
+        max-height: 82vh;
       }
     }
 
