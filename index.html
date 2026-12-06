@@ -38177,6 +38177,263 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
     }
 
     // ---------------- SUBJECTS & QUESTION BANK VIEW ----------------
+    // ==================== PER-MCQ ATTEMPT COUNTER & CHAPTER TRACKER ====================
+    function formatOrdinalAttempt(n) {
+      const num = Math.max(0, Math.floor(Number(n) || 0));
+      if (num === 0) return 'Not Attempted';
+      const mod100 = num % 100;
+      if (mod100 >= 11 && mod100 <= 13) return `${num}th Attempt`;
+      const mod10 = num % 10;
+      if (mod10 === 1) return `${num}st Attempt`;
+      if (mod10 === 2) return `${num}nd Attempt`;
+      if (mod10 === 3) return `${num}rd Attempt`;
+      return `${num}th Attempt`;
+    }
+
+    function getAttemptBadgeMeta(count, rec = null) {
+      const n = Math.max(0, Math.floor(Number(count) || 0));
+      const baseLabel = formatOrdinalAttempt(n);
+      if (n === 0) {
+        return { label: `○ ${baseLabel}`, rawLabel: baseLabel, cls: 'bg-slate-100 text-slate-500 border-slate-200' };
+      }
+      if (n === 1) {
+        return { label: `✓ ${baseLabel}`, rawLabel: baseLabel, cls: 'bg-emerald-50 text-emerald-700 border-emerald-300' };
+      }
+      if (n === 2) {
+        return { label: `✓ ${baseLabel}`, rawLabel: baseLabel, cls: 'bg-violet-50 text-violet-700 border-violet-300' };
+      }
+      if (rec && rec.learningStatus === 'Consistently Correct') {
+        return { label: `✓ ${baseLabel}`, rawLabel: baseLabel, cls: 'bg-emerald-600 text-white border-emerald-600' };
+      }
+      return { label: `✓ ${baseLabel}`, rawLabel: baseLabel, cls: 'bg-amber-50 text-amber-800 border-amber-300' };
+    }
+
+    function getQuestionAttemptMap() {
+      const map = new Map();
+      if (typeof AttemptDB !== 'undefined' && typeof AttemptDB.getConsolidatedQuestions === 'function') {
+        try {
+          const list = AttemptDB.getConsolidatedQuestions();
+          for (const rec of list) {
+            if (rec && rec.questionId) map.set(rec.questionId, rec);
+          }
+        } catch (e) {
+          console.warn('getQuestionAttemptMap error:', e);
+        }
+      }
+      // Fallback: if AttemptDB has not hydrated legacy sessions yet, include state.sessions
+      if (map.size === 0 && typeof state !== 'undefined' && Array.isArray(state.sessions) && state.sessions.length > 0) {
+        for (const sess of state.sessions) {
+          if (!sess || !Array.isArray(sess.items)) continue;
+          for (const it of sess.items) {
+            if (!it || !it.questionId) continue;
+            const existing = map.get(it.questionId) || {
+              questionId: it.questionId,
+              subjectId: sess.subjectId,
+              chapter: it.chapter || sess.chapterLabel || '',
+              totalAttempts: 0,
+              totalCorrect: 0,
+              totalWrong: 0,
+              accuracyPct: 0,
+              learningStatus: 'Attempted'
+            };
+            existing.totalAttempts += 1;
+            if (it.isCorrect) existing.totalCorrect += 1;
+            else existing.totalWrong += 1;
+            existing.accuracyPct = Math.round((existing.totalCorrect / existing.totalAttempts) * 100);
+            map.set(it.questionId, existing);
+          }
+        }
+      }
+      return map;
+    }
+
+    function startRemainingChapterPractice(chapterName) {
+      const subject = getActiveSubject();
+      if (!subject) return;
+      const attemptMap = getQuestionAttemptMap();
+      const remaining = subject.questions.filter(q => q.chapter === chapterName && (attemptMap.get(q.id)?.totalAttempts || 0) === 0);
+      if (!remaining.length) {
+        showToast('All MCQs in this chapter are already attempted!', 'success');
+        return;
+      }
+      startQuiz(subject.id, remaining, `${chapterName} (Remaining ${remaining.length})`);
+      state.activeNav = 'practice';
+      render();
+    }
+
+    function openChapterAttemptsModal(subjectId, chapterName) {
+      const subject = state.subjects.find(s => s.id === subjectId) || getActiveSubject();
+      if (!subject) return;
+      const chapterQs = subject.questions.filter(q => q.chapter === chapterName);
+      if (!chapterQs.length) {
+        showToast('No MCQs found in this chapter.', 'error');
+        return;
+      }
+
+      const attemptMap = getQuestionAttemptMap();
+      let filterMode = 'all'; // 'all' | 'unattempted' | '1' | '2' | '3plus'
+      let searchTerm = '';
+
+      const attemptedCount = chapterQs.filter(q => (attemptMap.get(q.id)?.totalAttempts || 0) > 0).length;
+      const unattemptedCount = chapterQs.length - attemptedCount;
+      const totalSolves = chapterQs.reduce((sum, q) => sum + (attemptMap.get(q.id)?.totalAttempts || 0), 0);
+
+      const getFilteredQs = () => {
+        const term = searchTerm.trim().toLowerCase();
+        return chapterQs.filter((q, idx) => {
+          const rec = attemptMap.get(q.id);
+          const cnt = rec ? rec.totalAttempts : 0;
+          if (filterMode === 'unattempted' && cnt !== 0) return false;
+          if (filterMode === '1' && cnt !== 1) return false;
+          if (filterMode === '2' && cnt !== 2) return false;
+          if (filterMode === '3plus' && cnt < 3) return false;
+          if (term) {
+            const hay = `q${idx + 1} ${q.originalQNum || ''} ${q.question || ''} ${q.topic || ''}`.toLowerCase();
+            if (!hay.includes(term)) return false;
+          }
+          return true;
+        });
+      };
+
+      const renderListHtml = () => {
+        const filtered = getFilteredQs();
+        if (!filtered.length) {
+          return `<div class="p-8 text-center text-xs text-slate-500">No MCQs match this filter.</div>`;
+        }
+        return filtered.map(q => {
+          const qIdx = chapterQs.indexOf(q);
+          const rec = attemptMap.get(q.id);
+          const cnt = rec ? rec.totalAttempts : 0;
+          const badge = getAttemptBadgeMeta(cnt, rec);
+          const statusLine = rec
+            ? `<span class="text-[11px] font-semibold text-emerald-700">${rec.totalCorrect}✓</span> <span class="text-slate-300">/</span> <span class="text-[11px] font-semibold text-rose-600">${rec.totalWrong}✗</span> <span class="text-slate-300">•</span> <span class="text-[11px] text-slate-500">${rec.accuracyPct}% • ${escapeHtml(rec.learningStatus || 'Attempted')}</span>`
+            : `<span class="text-[11px] text-slate-400">Not solved yet</span>`;
+          const rowHighlight = cnt > 0 ? 'border-l-4 border-l-emerald-500 bg-emerald-50/25' : 'border-l-4 border-l-transparent';
+          return `
+            <div class="p-3.5 ${rowHighlight} hover:bg-slate-50/80 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[11px] font-bold">Q${qIdx + 1}</span>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badge.cls}">${escapeHtml(badge.label)}</span>
+                  ${statusLine}
+                </div>
+                <div class="text-xs text-slate-700 mt-1.5 leading-relaxed line-clamp-2">${escapeHtml(q.question)}</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${cnt > 0 ? `
+                  <button type="button" data-ch-att-history="${escapeHtml(q.id)}" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 flex items-center gap-1">
+                    <i data-lucide="history" class="w-3.5 h-3.5 text-indigo-600"></i>
+                    <span>History</span>
+                  </button>
+                ` : ''}
+                <button type="button" data-ch-att-practice="${escapeHtml(q.id)}" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold flex items-center gap-1">
+                  <i data-lucide="play" class="w-3 h-3"></i>
+                  <span>${cnt > 0 ? 'Solve Again' : 'Solve'}</span>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      };
+
+      const bodyHtml = `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-bold text-slate-800">${chapterQs.length} Total MCQs</span>
+              <span class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 font-bold text-emerald-700">${attemptedCount} Attempted</span>
+              <span class="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-semibold text-slate-600">${unattemptedCount} Not Attempted</span>
+              <span class="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 font-bold text-indigo-700">${totalSolves} Total Solves</span>
+            </div>
+            <button type="button" id="btnPracticeFilteredChapter" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5">
+              <i data-lucide="play" class="w-3.5 h-3.5"></i>
+              <span id="lblPracticeFilteredCount">Practice All (${chapterQs.length})</span>
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap gap-1.5" id="chAttFilterBtns">
+              ${[
+                ['all', `All (${chapterQs.length})`],
+                ['unattempted', `Not Attempted (${unattemptedCount})`],
+                ['1', `1st Attempt (${chapterQs.filter(q => (attemptMap.get(q.id)?.totalAttempts || 0) === 1).length})`],
+                ['2', `2nd Attempt (${chapterQs.filter(q => (attemptMap.get(q.id)?.totalAttempts || 0) === 2).length})`],
+                ['3plus', `3+ Attempts (${chapterQs.filter(q => (attemptMap.get(q.id)?.totalAttempts || 0) >= 3).length})`]
+              ].map(([k, lbl]) => `
+                <button type="button" data-ch-att-filter="${k}" class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${k === 'all' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">${lbl}</button>
+              `).join('')}
+            </div>
+            <input id="chAttSearchInput" type="search" placeholder="Search MCQ # or text..." class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs w-full sm:w-56 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+
+          <div id="chAttMcqList" class="max-h-[54vh] overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl bg-white">
+            ${renderListHtml()}
+          </div>
+        </div>
+      `;
+
+      openModal(`${subject.code} • ${chapterName} — MCQ Attempts`, bodyHtml, () => {
+        const listEl = document.getElementById('chAttMcqList');
+        const searchEl = document.getElementById('chAttSearchInput');
+        const pracFilteredBtn = document.getElementById('btnPracticeFilteredChapter');
+        const pracFilteredLbl = document.getElementById('lblPracticeFilteredCount');
+
+        const bindRowButtons = () => {
+          listEl?.querySelectorAll('[data-ch-att-history]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              openQuestionHistoryModal(btn.dataset.chAttHistory);
+            });
+          });
+          listEl?.querySelectorAll('[data-ch-att-practice]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const targetQ = chapterQs.find(x => x.id === btn.dataset.chAttPractice);
+              if (!targetQ) return;
+              closeModal();
+              startQuiz(subject.id, [targetQ], `${chapterName} (Single MCQ)`);
+              state.activeNav = 'practice';
+              render();
+            });
+          });
+          if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+        };
+
+        const refreshList = () => {
+          const filtered = getFilteredQs();
+          if (listEl) listEl.innerHTML = renderListHtml();
+          if (pracFilteredLbl) pracFilteredLbl.textContent = `Practice Shown (${filtered.length})`;
+          if (pracFilteredBtn) pracFilteredBtn.disabled = filtered.length === 0;
+          bindRowButtons();
+        };
+
+        document.querySelectorAll('[data-ch-att-filter]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            filterMode = btn.dataset.chAttFilter;
+            document.querySelectorAll('[data-ch-att-filter]').forEach(b => {
+              const active = b.dataset.chAttFilter === filterMode;
+              b.className = `px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`;
+            });
+            refreshList();
+          });
+        });
+
+        searchEl?.addEventListener('input', () => {
+          searchTerm = searchEl.value || '';
+          refreshList();
+        });
+
+        pracFilteredBtn?.addEventListener('click', () => {
+          const filtered = getFilteredQs();
+          if (!filtered.length) return;
+          closeModal();
+          startQuiz(subject.id, filtered, `${chapterName} (${filterMode === 'all' ? 'All' : filterMode})`);
+          state.activeNav = 'practice';
+          render();
+        });
+
+        bindRowButtons();
+      });
+    }
+
     function renderSubjectsView() {
       const subject = getActiveSubject();
       const step = state.subjectFolderStep || 'root';
@@ -38202,6 +38459,7 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
       ` : '';
 
       const totalMcqsAll = state.subjects.reduce((sum, s) => sum + s.questions.length, 0);
+      const attemptMap = getQuestionAttemptMap();
 
       // -------- LEVEL 1: ROOT SUBJECTS FOLDER LIBRARY --------
       if (step === 'root') {
@@ -38226,8 +38484,10 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
                 const th = subjThemes[s.id] || fallbackTheme;
                 const chapCount = new Set(s.questions.map(q => q.chapter)).size;
                 const badgeText = s.id === 'idt' ? `2 parts • ${s.questions.length} Qs` : `${chapCount} chapters • ${s.questions.length} Qs`;
+                const subjAttempted = s.questions.filter(q => (attemptMap.get(q.id)?.totalAttempts || 0) > 0).length;
+                const subjTotalSolves = s.questions.reduce((acc, q) => acc + (attemptMap.get(q.id)?.totalAttempts || 0), 0);
                 return `
-                  <button type="button" data-open-subject-folder="${escapeHtml(s.id)}" style="--stagger:${sIdx}" class="stagger-item folder-card ${th.hoverBorder} text-left p-5 pt-6 flex flex-col justify-between min-h-[172px] group">
+                  <button type="button" data-open-subject-folder="${escapeHtml(s.id)}" style="--stagger:${sIdx}" class="stagger-item folder-card ${th.hoverBorder} text-left p-5 pt-6 flex flex-col justify-between min-h-[178px] group">
                     <div class="folder-card-top-bar ${th.bar}"></div>
                     <div class="folder-card-glow" style="background:${th.glow}"></div>
                     <div class="relative z-10 flex items-start justify-between gap-3">
@@ -38236,6 +38496,10 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
                     </div>
                     <div class="relative z-10 mt-5">
                       <div class="text-base font-bold text-slate-900 leading-snug">${escapeHtml(s.name)}</div>
+                      <div class="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold ${subjAttempted > 0 ? 'text-emerald-700' : 'text-slate-400'}">
+                        <span>${subjAttempted}/${s.questions.length} MCQs solved</span>
+                        ${subjTotalSolves > 0 ? `<span>• ${subjTotalSolves} total attempts</span>` : ''}
+                      </div>
                       <div class="mt-1.5 flex items-center justify-between text-xs text-slate-500">
                         <span class="font-medium group-hover:text-slate-900 transition">Open folder <span class="arrow-nudge">→</span></span>
                         <span class="font-bold text-[11px] text-slate-400 uppercase tracking-wider">${escapeHtml(s.code)}</span>
@@ -38443,17 +38707,28 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
                     <button type="button" id="btnClearBankSearch" class="text-xs font-semibold text-indigo-600 hover:underline">Clear Filter</button>
                   </div>
                   <div class="max-h-72 overflow-y-auto divide-y divide-slate-200/70 bg-white rounded-xl border border-slate-200">
-                    ${matched.slice(0, 60).map(q => `
+                    ${matched.slice(0, 60).map(q => {
+                      const qRec = attemptMap.get(q.id);
+                      const qCnt = qRec ? qRec.totalAttempts : 0;
+                      const qBadge = getAttemptBadgeMeta(qCnt, qRec);
+                      return `
                       <div class="p-3 text-xs flex items-start justify-between gap-3">
                         <div class="min-w-0">
-                          <div class="font-semibold text-slate-800">${escapeHtml(q.chapter)} • ${escapeHtml(q.originalQNum || '')} ${q.answerStatus === 'flagged' ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">Flagged Key</span>' : ''}</div>
+                          <div class="flex flex-wrap items-center gap-1.5 font-semibold text-slate-800">
+                            <span>${escapeHtml(q.chapter)} • ${escapeHtml(q.originalQNum || '')}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${qBadge.cls}">${escapeHtml(qBadge.label)}</span>
+                            ${q.answerStatus === 'flagged' ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">Flagged Key</span>' : ''}
+                          </div>
                           <div class="text-slate-600 mt-0.5 line-clamp-2">${escapeHtml(q.question)}</div>
                         </div>
-                        <button type="button" data-toggle-bm="${escapeHtml(q.id)}" class="shrink-0 p-1.5 rounded-lg border ${state.bookmarks[q.id] ? 'bg-amber-50 border-amber-300 text-amber-600' : 'border-slate-200 text-slate-400 hover:text-slate-700'}" title="Bookmark">
-                          <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
-                        </button>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          ${qCnt > 0 ? `<button type="button" data-open-q-history="${escapeHtml(q.id)}" class="px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-semibold" title="View attempt history">History</button>` : ''}
+                          <button type="button" data-toggle-bm="${escapeHtml(q.id)}" class="shrink-0 p-1.5 rounded-lg border ${state.bookmarks[q.id] ? 'bg-amber-50 border-amber-300 text-amber-600' : 'border-slate-200 text-slate-400 hover:text-slate-700'}" title="Bookmark">
+                            <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
+                          </button>
+                        </div>
                       </div>
-                    `).join('') || '<div class="p-4 text-center text-xs text-slate-500">No matching questions.</div>'}
+                    `; }).join('') || '<div class="p-4 text-center text-xs text-slate-500">No matching questions.</div>'}
                   </div>
                 </div>
               `;
@@ -38469,22 +38744,75 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
                   const numCount = qs.filter(q => q.type === 'Numerical').length;
                   const theoCount = qs.length - numCount;
                   const estTotal = qs.reduce((sum, q) => sum + estimateExpectedTime(q).expectedSec, 0);
+                  const chapAttempted = qs.filter(q => (attemptMap.get(q.id)?.totalAttempts || 0) > 0).length;
+                  const chapRemaining = Math.max(0, qs.length - chapAttempted);
+                  const chapTotalSolves = qs.reduce((sum, q) => sum + (attemptMap.get(q.id)?.totalAttempts || 0), 0);
+                  const isFullyDone = qs.length > 0 && chapAttempted === qs.length;
+                  const isPartial = chapAttempted > 0 && chapAttempted < qs.length;
+                  const minRounds = isFullyDone ? Math.min(...qs.map(q => attemptMap.get(q.id)?.totalAttempts || 0)) : 0;
+                  const pctDone = qs.length > 0 ? Math.round((chapAttempted / qs.length) * 100) : 0;
+
+                  const rowAccent = isFullyDone
+                    ? 'border-l-4 border-l-emerald-500 bg-emerald-50/35'
+                    : isPartial
+                      ? 'border-l-4 border-l-indigo-500 bg-indigo-50/20'
+                      : 'border-l-4 border-l-transparent';
+
+                  const statusSymbolHtml = isFullyDone
+                    ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-xs" title="All ${qs.length} MCQs completed (${chapTotalSolves} total attempts)">
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.414 0l-3.5-3.5a1 1 0 111.414-1.42L8.5 12.086l6.793-6.796a1 1 0 011.411 0z" clip-rule="evenodd"/></svg>
+                        <span>Completed • ${escapeHtml(formatOrdinalAttempt(minRounds))}</span>
+                      </span>`
+                    : isPartial
+                      ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 border border-emerald-400 text-emerald-800 text-xs font-bold" title="${chapAttempted} of ${qs.length} MCQs already attempted (${chapRemaining} remaining)">
+                          <svg class="w-4 h-4 shrink-0 text-emerald-600" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.414 0l-3.5-3.5a1 1 0 111.414-1.42L8.5 12.086l6.793-6.796a1 1 0 011.411 0z" clip-rule="evenodd"/></svg>
+                          <span>Attempted (${chapAttempted}/${qs.length})</span>
+                        </span>`
+                      : `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[11px] font-semibold">
+                          <span>Not Attempted</span>
+                        </span>`;
+
                   return `
-                    <div class="row-hover reveal-on-scroll p-4 sm:px-5 flex flex-wrap items-center justify-between gap-3">
-                      <div class="min-w-0">
-                        <div class="font-semibold text-slate-900 text-sm">${escapeHtml(chap)}</div>
+                    <div class="row-hover reveal-on-scroll ${rowAccent} p-4 sm:px-5 flex flex-wrap items-center justify-between gap-3">
+                      <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                          ${isFullyDone ? `<span class="w-5 h-5 rounded-full bg-emerald-600 text-white inline-flex items-center justify-center shrink-0" title="Chapter Completed"><svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.414 0l-3.5-3.5a1 1 0 111.414-1.42L8.5 12.086l6.793-6.796a1 1 0 011.411 0z" clip-rule="evenodd"/></svg></span>` : isPartial ? `<span class="w-5 h-5 rounded-full bg-emerald-100 border border-emerald-400 text-emerald-700 inline-flex items-center justify-center shrink-0" title="Partially Attempted"><svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.414 0l-3.5-3.5a1 1 0 111.414-1.42L8.5 12.086l6.793-6.796a1 1 0 011.411 0z" clip-rule="evenodd"/></svg></span>` : ''}
+                          <div class="font-semibold text-slate-900 text-sm">${escapeHtml(chap)}</div>
+                        </div>
                         <div class="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-500">
                           <span>${qs.length} Qs</span>
                           <span>•</span>
                           <span>${theoCount} Theory, ${numCount} Numerical</span>
                           <span>•</span>
                           <span>Est. ${formatTime(estTotal)}</span>
+                          ${chapTotalSolves > 0 ? `<span>•</span><span class="font-semibold text-indigo-700">${chapTotalSolves} total ${chapTotalSolves === 1 ? 'solve' : 'solves'}</span>` : ''}
                         </div>
+                        ${chapAttempted > 0 ? `
+                          <div class="mt-2 flex items-center gap-2 max-w-xs">
+                            <div class="flex-1 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                              <div class="h-full rounded-full ${isFullyDone ? 'bg-emerald-500' : 'bg-indigo-500'}" style="width:${pctDone}%"></div>
+                            </div>
+                            <span class="text-[10px] font-bold ${isFullyDone ? 'text-emerald-700' : 'text-indigo-700'}">${pctDone}%</span>
+                          </div>
+                        ` : ''}
                       </div>
-                      <button data-start-chapter="${escapeHtml(chap)}" class="btn-press px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center gap-1.5">
-                        <i data-lucide="play" class="w-3.5 h-3.5"></i>
-                        <span>Attempt Chapter</span>
-                      </button>
+                      <div class="flex flex-wrap items-center gap-2">
+                        ${statusSymbolHtml}
+                        <button type="button" data-view-chapter-attempts="${escapeHtml(chap)}" class="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold flex items-center gap-1.5 transition" title="See attempt count for every MCQ in this chapter">
+                          <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>
+                          <span>MCQs &amp; Attempts</span>
+                        </button>
+                        ${isPartial ? `
+                          <button type="button" data-start-remaining-chapter="${escapeHtml(chap)}" class="btn-press px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5" title="Practice only the ${chapRemaining} unattempted MCQs to avoid duplicity">
+                            <i data-lucide="fast-forward" class="w-3.5 h-3.5"></i>
+                            <span>Remaining (${chapRemaining})</span>
+                          </button>
+                        ` : ''}
+                        <button data-start-chapter="${escapeHtml(chap)}" class="btn-press px-3.5 py-1.5 rounded-xl ${isFullyDone ? 'bg-slate-800 hover:bg-emerald-700' : 'bg-slate-900 hover:bg-indigo-600'} text-white text-xs font-semibold flex items-center gap-1.5">
+                          <i data-lucide="${isFullyDone ? 'rotate-cw' : 'play'}" class="w-3.5 h-3.5"></i>
+                          <span>${isFullyDone ? 'Re-Attempt Chapter' : 'Attempt Chapter'}</span>
+                        </button>
+                      </div>
                     </div>
                   `;
                 }).join('')}
@@ -38659,6 +38987,15 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
       });
       document.querySelectorAll('[data-start-chapter]').forEach(btn => {
         btn.addEventListener('click', () => startPracticeSession(btn.dataset.startChapter));
+      });
+      document.querySelectorAll('[data-view-chapter-attempts]').forEach(btn => {
+        btn.addEventListener('click', () => openChapterAttemptsModal(state.activeSubjectId, btn.dataset.viewChapterAttempts));
+      });
+      document.querySelectorAll('[data-start-remaining-chapter]').forEach(btn => {
+        btn.addEventListener('click', () => startRemainingChapterPractice(btn.dataset.startRemainingChapter));
+      });
+      document.querySelectorAll('[data-open-q-history]').forEach(btn => {
+        btn.addEventListener('click', () => openQuestionHistoryModal(btn.dataset.openQHistory));
       });
       document.querySelectorAll('[data-open-subject-folder]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -38921,6 +39258,13 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
 
       const q = quiz.questions[quiz.currentIndex];
       const qSec = Math.floor(quiz.timeSpent[q.id] || 0);
+      const pracAttemptRec = getQuestionAttemptMap().get(q.id) || null;
+      const priorAttemptCount = pracAttemptRec ? pracAttemptRec.totalAttempts : 0;
+      const currentAttemptNumber = priorAttemptCount + 1;
+      const currentAttemptMeta = getAttemptBadgeMeta(currentAttemptNumber, pracAttemptRec);
+      const attemptTooltip = priorAttemptCount > 0
+        ? `Previously attempted ${priorAttemptCount} ${priorAttemptCount === 1 ? 'time' : 'times'} (${pracAttemptRec.totalCorrect}✓ / ${pracAttemptRec.totalWrong}✗). Click to view full attempt history.`
+        : 'First time attempting this MCQ.';
       const totalSec = Math.floor(Object.values(quiz.timeSpent).reduce((a, b) => a + b, 0));
       const selectedOpt = quiz.answers[q.id];
       const liveFlag = getTimeFlag(qSec, q.expectedSec, true);
@@ -38977,6 +39321,10 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
                   <span class="text-xs font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">${escapeHtml(q.chapter)}</span>
                   <span class="text-xs font-medium px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700">${escapeHtml(q.type)}</span>
                   <span class="text-xs font-medium px-2 py-0.5 rounded-md bg-amber-50 text-amber-800">${escapeHtml(q.difficulty)} • ${escapeHtml(q.lengthLabel)}</span>
+                  <button type="button" id="btnPracticeAttemptBadge" ${priorAttemptCount > 0 ? '' : 'disabled'} title="${escapeHtml(attemptTooltip)}" class="text-xs font-bold px-2.5 py-0.5 rounded-full border ${currentAttemptMeta.cls} ${priorAttemptCount > 0 ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'} flex items-center gap-1">
+                    <i data-lucide="repeat" class="w-3 h-3"></i>
+                    <span>${escapeHtml(currentAttemptMeta.label)}</span>
+                  </button>
                 </div>
                 <div class="flex items-center gap-2">
                   <button type="button" id="btnPracticeBookmark" class="p-1.5 rounded-lg border ${state.bookmarks[q.id] ? 'bg-amber-50 border-amber-300 text-amber-600' : 'border-slate-200 text-slate-400 hover:text-slate-700'}" title="Bookmark for Revision">
@@ -39103,6 +39451,13 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
         saveState();
         showToast(state.instantFeedback ? 'Study Mode ON: Instant answer feedback enabled.' : 'Exam Mode ON: Answers revealed after submission.', 'info');
         render();
+      });
+      document.getElementById('btnPracticeAttemptBadge')?.addEventListener('click', () => {
+        if (!quiz) return;
+        const currQ = quiz.questions[quiz.currentIndex];
+        if (currQ && (getQuestionAttemptMap().get(currQ.id)?.totalAttempts || 0) > 0) {
+          openQuestionHistoryModal(currQ.id);
+        }
       });
       document.getElementById('btnPracticeBookmark')?.addEventListener('click', () => {
         const currQ = quiz?.questions[quiz.currentIndex];
