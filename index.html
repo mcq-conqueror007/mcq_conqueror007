@@ -1051,6 +1051,9 @@
       width: max-content;
       max-width: calc(100vw - 24px);
     }
+    body:not(.mg-home-view) #mgFabBtn {
+      display: none !important;
+    }
     @media (max-width: 640px) {
       #mgFabBtn {
         right: 14px;
@@ -38401,6 +38404,9 @@
         main.innerHTML = renderDashboardView();
         bindDashboardEvents();
       }
+      if (document.body) {
+        document.body.classList.toggle('mg-home-view', state.activeNav === 'dashboard');
+      }
       if (typeof lucide !== "undefined" && lucide.createIcons) lucide.createIcons();
       initScrollReveals();
     }
@@ -50395,6 +50401,9 @@ Your real **.PDF file** download has started and the preview modal is open—tap
       const fullscreenBtn = document.getElementById('mgFullscreenBtn');
       const resetPosBtn = document.getElementById('mgResetPosBtn');
 
+      if (document.body) {
+        document.body.classList.toggle('mg-home-view', state.activeNav === 'dashboard');
+      }
       const initialFabPos = loadSavedMgPos(MG_FAB_POS_KEY);
       if (initialFabPos) applyMgFabPosition(initialFabPos);
 
