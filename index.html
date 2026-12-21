@@ -296,6 +296,33 @@
     html.dark .border-cyan-200 {
       border-color: rgba(34, 211, 238, 0.35) !important;
     }
+    /* Fix blinding white hover flash on MCQ options & dark-mode controls */
+    html.dark .hover\:bg-slate-50:hover,
+    html.dark .hover\:bg-slate-100:hover,
+    html.dark .hover\:bg-white:hover {
+      background-color: rgba(30, 41, 70, 0.92) !important;
+      color: #f2f0ea !important;
+    }
+    html.dark .hover\:border-slate-300:hover {
+      border-color: rgba(129, 140, 248, 0.48) !important;
+    }
+    html.dark [data-select-opt]:hover {
+      background-color: rgba(99, 102, 241, 0.14) !important;
+      border-color: rgba(129, 140, 248, 0.55) !important;
+      color: #f2f0ea !important;
+    }
+    html.dark [data-select-opt]:hover span {
+      color: #f2f0ea !important;
+    }
+    html.dark [data-select-opt].opt-selected,
+    html.dark [data-select-opt].opt-selected:hover {
+      background-color: rgba(99, 102, 241, 0.22) !important;
+      border-color: rgba(129, 140, 248, 0.85) !important;
+    }
+    html.dark [data-select-opt]:focus-visible {
+      outline: 2px solid rgba(129, 140, 248, 0.75);
+      outline-offset: 2px;
+    }
     html.dark .border-slate-100,
     html.dark .border-slate-200,
     html.dark .border-slate-200\/90,
