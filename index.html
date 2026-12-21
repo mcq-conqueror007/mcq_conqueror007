@@ -306,7 +306,14 @@
     html.dark .hover\:border-slate-300:hover {
       border-color: rgba(129, 140, 248, 0.48) !important;
     }
-    html.dark [data-select-opt]:hover {
+    html.dark button[data-select-opt] {
+      background-color: rgba(13, 18, 36, 0.72) !important;
+      border-color: rgba(148, 163, 184, 0.22) !important;
+      color: #f2f0ea !important;
+    }
+    html.dark button[data-select-opt]:hover,
+    html.dark button[data-select-opt]:focus,
+    html.dark button[data-select-opt]:active {
       background-color: rgba(99, 102, 241, 0.14) !important;
       border-color: rgba(129, 140, 248, 0.55) !important;
       color: #f2f0ea !important;
@@ -64272,7 +64279,7 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
                 ${q.options.map((opt, idx) => {
                   const isSelected = selectedOpt === idx;
                   return `
-                    <button type="button" data-select-opt="${idx}" class="card-lift w-full text-left p-3.5 rounded-xl border flex items-start gap-3 ${isSelected ? 'opt-selected border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600 shadow-xs' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}">
+                    <button type="button" data-select-opt="${idx}" class="card-lift w-full text-left p-3.5 rounded-xl border flex items-start gap-3 ${isSelected ? 'opt-selected border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600 shadow-xs' : 'border-slate-200 hover:border-indigo-400/60 hover:bg-indigo-500/10'}">
                       <span class="w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 ${isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'}">${letters[idx] || idx + 1}</span>
                       <span class="text-sm text-slate-800 pt-0.5 leading-snug">${escapeHtml(opt)}</span>
                     </button>
@@ -64293,10 +64300,10 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
 
               <!-- Footer Controls -->
               <div class="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <button id="btnPrevQ" ${quiz.currentIndex === 0 ? 'disabled' : ''} class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">← Previous</button>
+                <button id="btnPrevQ" ${quiz.currentIndex === 0 ? 'disabled' : ''} class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-indigo-500/10 disabled:opacity-40">← Previous</button>
                 <div class="flex items-center gap-2">
                   <button id="btnMarkReview" type="button" class="px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition ${quiz.markedForReview && quiz.markedForReview[q.id] ? 'bg-violet-600 text-white border-violet-600' : 'border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100'}">${quiz.markedForReview && quiz.markedForReview[q.id] ? '★ Marked' : '☆ Mark Review'}</button>
-                  <button id="btnClearOpt" ${selectedOpt === undefined ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40">Clear</button>
+                  <button id="btnClearOpt" ${selectedOpt === undefined ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:bg-indigo-500/10 disabled:opacity-40">Clear</button>
                   ${quiz.currentIndex < quiz.questions.length - 1
                     ? `<button id="btnNextQ" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">Next →</button>`
                     : `<button id="btnSubmitQuizBottom" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">Submit Quiz</button>`
