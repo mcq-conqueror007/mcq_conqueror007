@@ -78761,7 +78761,7 @@ create policy "Admin-only write MCQs" on questions for all
     function hasSeenQuestionUniverseIntro() {
       if (_quIntroSeenFallback) return true;
       try {
-        return localStorage.getItem(_getQuIntroStorageKey()) === '1';
+        return sessionStorage.getItem(_getQuIntroStorageKey()) === '1';
       } catch (_) {
         return _quIntroSeenFallback;
       }
@@ -78770,9 +78770,9 @@ create policy "Admin-only write MCQs" on questions for all
     function markQuestionUniverseIntroSeen() {
       _quIntroSeenFallback = true;
       try {
-        localStorage.setItem(_getQuIntroStorageKey(), '1');
+        sessionStorage.setItem(_getQuIntroStorageKey(), '1');
       } catch (_) {
-        // Gracefully ignore when localStorage is unavailable or blocked
+        // Gracefully ignore when sessionStorage is unavailable or blocked
       }
     }
 
@@ -80444,8 +80444,8 @@ create policy "Admin-only write MCQs" on questions for all
         <div class="space-y-6">
           <!-- 2.0 Editorial Command Header (Charcoal + Restrained 3D Question Universe Backdrop) -->
           <section style="contain:layout paint;background:#0d0e13;" class="relative overflow-hidden rounded-2xl border border-zinc-800 text-white p-6 sm:p-7 select-none">
-            <div id="asteroidBeltHeroMount" class="absolute inset-0 z-0 pointer-events-none opacity-65" aria-hidden="true"></div>
-            <div class="absolute inset-0 z-[1] pointer-events-none" style="background:linear-gradient(95deg,#090a0d 0%,rgba(9,10,13,0.92) 52%,rgba(9,10,13,0.45) 100%);"></div>
+            <div id="asteroidBeltHeroMount" class="absolute inset-0 z-0 pointer-events-none opacity-90" aria-hidden="true"></div>
+            <div class="absolute inset-0 z-[1] pointer-events-none" style="background:linear-gradient(105deg,rgba(9,10,13,0.78) 0%,rgba(9,10,13,0.52) 55%,rgba(9,10,13,0.22) 100%);"></div>
 
             <div class="relative z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
               <div class="space-y-3 max-w-2xl">
