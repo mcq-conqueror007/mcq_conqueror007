@@ -78759,21 +78759,11 @@ create policy "Admin-only write MCQs" on questions for all
     }
 
     function hasSeenQuestionUniverseIntro() {
-      if (_quIntroSeenFallback) return true;
-      try {
-        return sessionStorage.getItem(_getQuIntroStorageKey()) === '1';
-      } catch (_) {
-        return _quIntroSeenFallback;
-      }
+      return _quIntroSeenFallback;
     }
 
     function markQuestionUniverseIntroSeen() {
       _quIntroSeenFallback = true;
-      try {
-        sessionStorage.setItem(_getQuIntroStorageKey(), '1');
-      } catch (_) {
-        // Gracefully ignore when sessionStorage is unavailable or blocked
-      }
     }
 
     function _disposeFullscreenQuestionUniverseScene() {
@@ -78810,7 +78800,10 @@ create policy "Admin-only write MCQs" on questions for all
         _quIntroActive = false;
         window.setTimeout(() => { try { window.dispatchEvent(new Event('resize')); } catch (_) {} }, 60);
         if (typeof state !== 'undefined' && state && state.activeNav === 'dashboard') {
-          mountAsteroidBeltHero();
+          requestAnimationFrame(() => {
+            mountAsteroidBeltHero();
+            try { window.dispatchEvent(new Event('resize')); } catch (_) {}
+          });
         }
       };
 
@@ -85546,6 +85539,9 @@ Your real **.PDF file** download has started and the preview modal is open—tap
       requestAnimationFrame(() => {
         if (typeof window.__mc2FinishBoot === 'function') window.__mc2FinishBoot();
         else document.documentElement.classList.remove('mc2-booting');
+        if (!_quIntroActive && typeof state !== 'undefined' && state && state.activeNav === 'dashboard' && typeof mountAsteroidBeltHero === 'function') {
+          requestAnimationFrame(() => mountAsteroidBeltHero());
+        }
       });
     });
   </script>
